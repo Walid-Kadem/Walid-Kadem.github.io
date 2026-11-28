@@ -1,53 +1,53 @@
-!DOCTYPE html
-html lang=en
-head
-  meta charset=UTF-8 
-  meta name=viewport content=width=device-width, initial-scale=1.0 
-  titleCamera Testtitle
-head
-body
-  button id=startBtn type=buttonEnable Camerabutton
-  button id=stopBtn type=button disabledStop Camerabutton
-  p id=statusp
-  video id=preview autoplay playsinline style=max-width 100%; display block; margin-top 12px;video
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Camera Test</title>
+</head>
+<body>
+  <button id="startBtn" type="button">Enable Camera</button>
+  <button id="stopBtn" type="button" disabled>Stop Camera</button>
+  <p id="status"></p>
+  <video id="preview" autoplay playsinline style="max-width: 100%; display: block; margin-top: 12px;"></video>
 
-  script
-    const startBtn = document.getElementById(startBtn);
-    const stopBtn = document.getElementById(stopBtn);
-    const statusEl = document.getElementById(status);
-    const videoEl = document.getElementById(preview);
+  <script>
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const statusEl = document.getElementById("status");
+    const videoEl = document.getElementById("preview");
     let activeStream = null;
 
-    startBtn.addEventListener(click, async () = {
-      if (!navigator.mediaDevices  !navigator.mediaDevices.getUserMedia) {
-        statusEl.textContent = Camera API is not supported in this browser.;
+    startBtn.addEventListener("click", async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = "Camera API is not supported in this browser.";
         return;
       }
 
       try {
         activeStream = await navigator.mediaDevices.getUserMedia({
-          video { facingMode user },
-          audio false
+          video: { facingMode: "user" },
+          audio: false
         });
         videoEl.srcObject = activeStream;
-        statusEl.textContent = Camera active.;
+        statusEl.textContent = "Camera active.";
         startBtn.disabled = true;
         stopBtn.disabled = false;
       } catch (err) {
-        statusEl.textContent = `Could not access camera ${err.name}`;
+        statusEl.textContent = `Could not access camera: ${err.name}`;
       }
     });
 
-    stopBtn.addEventListener(click, () = {
+    stopBtn.addEventListener("click", () => {
       if (activeStream) {
-        activeStream.getTracks().forEach((track) = track.stop());
+        activeStream.getTracks().forEach((track) => track.stop());
         activeStream = null;
       }
       videoEl.srcObject = null;
-      statusEl.textContent = Camera stopped.;
+      statusEl.textContent = "Camera stopped.";
       startBtn.disabled = false;
       stopBtn.disabled = true;
     });
-  script
-body
-html
+  </script>
+</body>
+</html>
