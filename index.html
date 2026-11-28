@@ -28,6 +28,10 @@
       object-fit: cover;
     }
 
+    video#preview.mirrored {
+      transform: scaleX(-1);
+    }
+
     #status {
       position: fixed;
       bottom: 16px;
@@ -39,12 +43,16 @@
       font-size: 14px;
     }
 
-    #retryBtn {
-      display: none;
+    .controls {
       position: fixed;
       bottom: 16px;
       right: 16px;
       z-index: 10;
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
       padding: 8px 14px;
       border: 0;
       border-radius: 6px;
@@ -53,20 +61,69 @@
       font-size: 14px;
       cursor: pointer;
     }
+
+    #switchBtn,
+    #retryBtn {
+      display: none;
+    }
   </style>
 </head>
 <body>
-  <video id="preview" autoplay playsinline muted></video>
+  <video id="preview" autoplay playsinline muted class="mirrored"></video>
   <p id="status">Starting camera...</p>
-  <button id="retryBtn" type="button">Allow Camera</button>
+  <div class="controls">
+    <button id="switchBtn" type="button">Switch Camera</button>
+    <button id="retryBtn" type="button">Allow Camera</button>
+  </div>
 
   <script>
     const videoEl = document.getElementById("preview");
     const statusEl = document.getElementById("status");
+    const switchBtn = document.getElementById("switchBtn");
     const retryBtn = document.getElementById("retryBtn");
-    let activeStream = null;
 
-    async function startCamera() {
+    let activeStream = null;
+    let currentFacingMode = "user";
+    let supportsDualFacing = false;
+
+    function updateMirror(mode) {
+      videoEl.classList.toggle("mirrored", mode === "user");
+    }
+
+    async function checkDualCameraSupport() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+        return false;
+      }
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoInputs = devices.filter((d) => d.kind === "videoinput");
+      if (videoInputs.length < 2) {
+        return false;
+      }
+
+      const labels = videoInputs.map((d) => d.label.toLowerCase());
+      const hasFrontLabel = labels.some((l) => l.includes("front") || l.includes("user") || l.includes("facetime"));
+      const hasBackLabel = labels.some((l) => l.includes("back") || l.includes("rear") || l.includes("environment"));
+      if (hasFrontLabel && hasBackLabel) {
+        return true;
+      }
+
+      // Fallback test for devices whose labels do not explicitly state front/back
+      const otherMode = currentFacingMode === "user" ? "environment" : "user";
+      let testStream = null;
+      try {
+        testStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: otherMode } },
+          audio: false
+        });
+        testStream.getTracks().forEach((track) => track.stop());
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function startCamera(mode = currentFacingMode) {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         statusEl.textContent = "Camera API not supported in this browser.";
         return;
@@ -78,11 +135,16 @@
 
       try {
         activeStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user" },
+          video: { facingMode: mode },
           audio: false
         });
+        currentFacingMode = mode;
+        updateMirror(currentFacingMode);
         videoEl.srcObject = activeStream;
-        statusEl.textContent = "Camera active";
+        statusEl.textContent = `Camera active (${currentFacingMode === "user" ? "front" : "rear"})`;
+
+        supportsDualFacing = await checkDualCameraSupport();
+        switchBtn.style.display = supportsDualFacing ? "inline-block" : "none";
       } catch (err) {
         statusEl.textContent = `Camera unavailable (${err.name}).`;
         retryBtn.style.display = "inline-block";
@@ -99,10 +161,15 @@
       }
     }
 
-    retryBtn.addEventListener("click", startCamera);
+    switchBtn.addEventListener("click", () => {
+      const nextMode = currentFacingMode === "user" ? "environment" : "user";
+      startCamera(nextMode);
+    });
+
+    retryBtn.addEventListener("click", () => startCamera(currentFacingMode));
     window.addEventListener("pagehide", stopCamera);
     window.addEventListener("beforeunload", stopCamera);
-    window.addEventListener("DOMContentLoaded", startCamera);
+    window.addEventListener("DOMContentLoaded", () => startCamera("user"));
   </script>
 </body>
 </html>
