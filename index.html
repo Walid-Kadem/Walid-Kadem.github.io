@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Camera</title>
+  <title>Poster Video AR</title>
   <style>
     * {
       box-sizing: border-box;
@@ -20,39 +20,29 @@
       font-family: system-ui, sans-serif;
     }
 
-    video#preview {
+    #ar-container {
       position: fixed;
       inset: 0;
       width: 100vw;
       height: 100vh;
-      object-fit: cover;
-    }
-
-    video#preview.mirrored {
-      transform: scaleX(-1);
     }
 
     #status {
       position: fixed;
       bottom: 16px;
       left: 16px;
-      z-index: 10;
+      z-index: 20;
       padding: 8px 12px;
       border-radius: 6px;
       background: rgba(0, 0, 0, 0.65);
       font-size: 14px;
     }
 
-    .controls {
+    #switchBtn {
       position: fixed;
       bottom: 16px;
       right: 16px;
-      z-index: 10;
-      display: flex;
-      gap: 8px;
-    }
-
-    button {
+      z-index: 20;
       padding: 8px 14px;
       border: 0;
       border-radius: 6px;
@@ -61,115 +51,125 @@
       font-size: 14px;
       cursor: pointer;
     }
-
-    #switchBtn,
-    #retryBtn {
-      display: none;
-    }
   </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/",
+        "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+      }
+    }
+  </script>
 </head>
 <body>
-  <video id="preview" autoplay playsinline muted class="mirrored"></video>
-  <p id="status">Starting camera...</p>
-  <div class="controls">
-    <button id="switchBtn" type="button">Switch Camera</button>
-    <button id="retryBtn" type="button">Allow Camera</button>
-  </div>
+  <div id="ar-container"></div>
+  <p id="status">Loading poster AR...</p>
+  <button id="switchBtn" type="button">Switch Camera</button>
 
-  <script>
-    const videoEl = document.getElementById("preview");
+  <script type="module">
+    import * as THREE from "three";
+    import { MindARThree } from "mindar-image-three";
+
+    const containerEl = document.getElementById("ar-container");
     const statusEl = document.getElementById("status");
     const switchBtn = document.getElementById("switchBtn");
-    const retryBtn = document.getElementById("retryBtn");
 
-    let activeStream = null;
-    let currentFacingMode = "user";
-    let supportsDualFacing = false;
+    // Map each poster's targetIndex (0, 1, ...) to its video and aspect ratio (width / height)
+    const posterConfigs = [
+      { src: "./assets/poster1.mp4", aspectRatio: 2 / 3 },
+      { src: "./assets/poster2.mp4", aspectRatio: 2 / 3 }
+    ];
 
-    function updateMirror(mode) {
-      videoEl.classList.toggle("mirrored", mode === "user");
+    let mindarThree = null;
+    const videoEntries = [];
+
+    function createVideoPlane(src, aspectRatio) {
+      const video = document.createElement("video");
+      video.src = src;
+      video.loop = true;
+      video.muted = true; // Required for reliable autoplay in browsers
+      video.playsInline = true;
+      video.crossOrigin = "anonymous";
+      video.preload = "metadata";
+
+      const texture = new THREE.VideoTexture(video);
+      texture.colorSpace = THREE.SRGBColorSpace;
+
+      // MindAR target width is 1 unit; height scales to match poster aspect ratio
+      const planeWidth = 1;
+      const planeHeight = planeWidth / aspectRatio;
+      const geometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
+      const material = new THREE.MeshBasicMaterial({ map: texture });
+      const mesh = new THREE.Mesh(geometry, material);
+
+      return { video, mesh };
     }
 
-    async function checkDualCameraSupport() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-        return false;
-      }
+    async function initAR() {
+      mindarThree = new MindARThree({
+        container: containerEl,
+        imageTargetSrc: "./assets/targets.mind",
+        uiScanning: "no",
+        uiLoading: "no"
+      });
 
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const videoInputs = devices.filter((d) => d.kind === "videoinput");
-      if (videoInputs.length < 2) {
-        return false;
-      }
+      const { renderer, scene, camera } = mindarThree;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-      const labels = videoInputs.map((d) => d.label.toLowerCase());
-      const hasFrontLabel = labels.some((l) => l.includes("front") || l.includes("user") || l.includes("facetime"));
-      const hasBackLabel = labels.some((l) => l.includes("back") || l.includes("rear") || l.includes("environment"));
-      if (hasFrontLabel && hasBackLabel) {
-        return true;
-      }
+      posterConfigs.forEach((cfg, index) => {
+        const anchor = mindarThree.addAnchor(index);
+        const { video, mesh } = createVideoPlane(cfg.src, cfg.aspectRatio);
+        anchor.group.add(mesh);
 
-      // Fallback test for devices whose labels do not explicitly state front/back
-      const otherMode = currentFacingMode === "user" ? "environment" : "user";
-      let testStream = null;
-      try {
-        testStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { exact: otherMode } },
-          audio: false
-        });
-        testStream.getTracks().forEach((track) => track.stop());
-        return true;
-      } catch (_) {
-        return false;
-      }
+        anchor.onTargetFound = () => {
+          video.play().catch(() => {});
+          statusEl.textContent = `Tracking poster #${index + 1}`;
+        };
+
+        anchor.onTargetLost = () => {
+          video.pause();
+          statusEl.textContent = "Point camera at a poster";
+        };
+
+        videoEntries.push(video);
+      });
+
+      await mindarThree.start();
+      statusEl.textContent = "Point camera at a poster";
+
+      renderer.setAnimationLoop(() => {
+        renderer.render(scene, camera);
+      });
     }
 
-    async function startCamera(mode = currentFacingMode) {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        statusEl.textContent = "Camera API not supported in this browser.";
-        return;
-      }
+    function teardownAR() {
+      videoEntries.forEach((video) => {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      });
 
-      stopCamera();
-      statusEl.textContent = "Requesting camera access...";
-      retryBtn.style.display = "none";
-
-      try {
-        activeStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: mode },
-          audio: false
-        });
-        currentFacingMode = mode;
-        updateMirror(currentFacingMode);
-        videoEl.srcObject = activeStream;
-        statusEl.textContent = `Camera active (${currentFacingMode === "user" ? "front" : "rear"})`;
-
-        supportsDualFacing = await checkDualCameraSupport();
-        switchBtn.style.display = supportsDualFacing ? "inline-block" : "none";
-      } catch (err) {
-        statusEl.textContent = `Camera unavailable (${err.name}).`;
-        retryBtn.style.display = "inline-block";
-      }
-    }
-
-    function stopCamera() {
-      if (activeStream) {
-        activeStream.getTracks().forEach((track) => track.stop());
-        activeStream = null;
-      }
-      if (videoEl.srcObject) {
-        videoEl.srcObject = null;
+      if (mindarThree) {
+        mindarThree.renderer.setAnimationLoop(null);
+        mindarThree.stop();
+        mindarThree = null;
       }
     }
 
     switchBtn.addEventListener("click", () => {
-      const nextMode = currentFacingMode === "user" ? "environment" : "user";
-      startCamera(nextMode);
+      if (mindarThree) {
+        mindarThree.switchCamera();
+      }
     });
 
-    retryBtn.addEventListener("click", () => startCamera(currentFacingMode));
-    window.addEventListener("pagehide", stopCamera);
-    window.addEventListener("beforeunload", stopCamera);
-    window.addEventListener("DOMContentLoaded", () => startCamera("user"));
+    window.addEventListener("pagehide", teardownAR);
+    window.addEventListener("beforeunload", teardownAR);
+    window.addEventListener("DOMContentLoaded", () => {
+      initAR().catch((err) => {
+        statusEl.textContent = `AR error: ${err.message}`;
+      });
+    });
   </script>
 </body>
 </html>
