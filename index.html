@@ -122,14 +122,20 @@
         const { video, mesh } = createVideoPlane(cfg.src, cfg.aspectRatio);
         anchor.group.add(mesh);
 
-        anchor.onTargetFound = () => {
-          video.play().catch(() => {});
-          statusEl.textContent = `Tracking poster #${index + 1}`;
-        };
+       anchor.onTargetFound = () => {
+  console.log(`Target ${index} found`);
+  statusEl.textContent = `Tracking poster #${index + 1}`;
+  video.play().catch((err) => {
+    console.error(`Video ${index} play error:`, err);
+    statusEl.textContent = `Play blocked: ${err.name}`;
+  });
+};
 
-        anchor.onTargetLost = () => {
-          video.pause();
-          statusEl.textContent = "Point camera at a poster";
+anchor.onTargetLost = () => {
+  console.log(`Target ${index} lost`);
+  video.pause();
+  statusEl.textContent = "Point camera at a poster";
+};
         };
 
         videoEntries.push(video);
